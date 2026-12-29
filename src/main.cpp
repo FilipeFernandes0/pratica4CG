@@ -20,6 +20,7 @@ using namespace glm;
 #include "shader.hpp"
 #include "Trail.hpp"
 #include "Camera.hpp"
+#include "Terrain.h"
 
 const unsigned int SCR_WIDTH = 1280;
 const unsigned int SCR_HEIGHT = 720;
@@ -30,6 +31,12 @@ int alturaJanela = SCR_HEIGHT;
 float deltaTime = 0.0f;
 float lastFrame = 0.0f;
 Camera camera;
+
+// Parâmetros do terreno e da adaptação da pista.
+const float TERRAIN_MIN_ALTITUDE = 375.0f;
+const float TERRAIN_MAX_ALTITUDE = 1993.0f;
+const float TERRAIN_MAX_HEIGHT = 6.0f;
+const float TRAIL_TERRAIN_MARGIN = 0.30f;
 
 //--------------------------------------------------------------------------------
 void framebuffer_size_callback(GLFWwindow* janela, int largura, int altura)
@@ -51,7 +58,8 @@ int main()
     }
 
     glfwWindowHint(GLFW_SAMPLES, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    // OpenGL 4.3 is required by the future compute-shader stage.
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
@@ -79,13 +87,33 @@ int main()
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
 
-    // 3. Carregar shaders da pista
+    // 3. Carregar shaders do terreno
+    GLuint terrainProgram = LoadShaders("shaders/terrain.vert", "shaders/terrain.frag");
+    GLint terrainModelLoc = glGetUniformLocation(terrainProgram, "uModel");
+    GLint terrainViewLoc = glGetUniformLocation(terrainProgram, "uView");
+    GLint terrainProjectionLoc = glGetUniformLocation(terrainProgram, "uProjection");
+    GLint terrainMaximumHeightLoc = glGetUniformLocation(terrainProgram, "uMaximumHeight");
+
+    Terrain terrain;
+    const float terrainAltitudeScale = TERRAIN_MAX_HEIGHT /
+        (TERRAIN_MAX_ALTITUDE - TERRAIN_MIN_ALTITUDE);
+    if (!terrain.loadHeightmap("assets/processed/heightmap_covilha_257.png",
+                               40.0f, 40.0f, TERRAIN_MIN_ALTITUDE,
+                               TERRAIN_MAX_ALTITUDE,
+                               terrainAltitudeScale)) {
+        fprintf(stderr, "Falha ao carregar o heightmap do terreno\n");
+        glDeleteProgram(terrainProgram);
+        glfwTerminate();
+        return -1;
+    }
+
+    // 4. Carregar shaders da pista
     GLuint trailProgram = LoadShaders("shaders/trail.vert", "shaders/trail.frag");
     GLint mvpLoc = glGetUniformLocation(trailProgram, "uMVP");
     GLint colorLoc = glGetUniformLocation(trailProgram, "uColor");
     GLint sizeLoc = glGetUniformLocation(trailProgram, "pointSize");
 
-    // 4. Criar os pontos de controlo e gerar a spline
+    // 5. Criar os pontos de controlo e gerar a spline
     std::vector<Point3D> knots = {
         { -10.0f, 0.0f, -10.0f },
         {   0.0f, 0.0f, -15.0f },
@@ -93,18 +121,27 @@ int main()
         {   5.0f, 0.0f,  10.0f }
     };
 
-    NaturalCubicSpline3D spline;
-    spline.BuildSpline(knots);
+    NaturalCubicSpline3D originalSpline;
+    originalSpline.BuildSpline(knots);
 
+    // A trajectória horizontal da spline original é amostrada densamente.
+    // Apenas a coordenada Y é substituída pela altura do terreno.
     std::vector<Point3D> curvePoints;
-    float maxT = spline.GetMaxT();
-    const int samples = 100;
+    const float originalMaxT = originalSpline.GetMaxT();
+    const int samples = 400;
     for (int i = 0; i <= samples; ++i) {
-        float t = (static_cast<float>(i) / samples) * maxT;
-        curvePoints.push_back(spline.Evaluate(t));
+        const float t = (static_cast<float>(i) / samples) * originalMaxT;
+        Point3D point = originalSpline.Evaluate(t);
+        point.y = terrain.getHeight(point.x, point.z) + TRAIL_TERRAIN_MARGIN;
+        curvePoints.push_back(point);
     }
 
-    // 5. Enviar os pontos para a GPU (VAO + VBO)
+    // Esta spline serve para a navegação e para a câmara, mantendo os
+    // pontos horizontais da trajectória original e as novas altitudes.
+    NaturalCubicSpline3D terrainSpline;
+    terrainSpline.BuildSpline(curvePoints);
+
+    // 6. Enviar os pontos para a GPU (VAO + VBO)
     GLuint trailVAO, trailVBO;
     glGenVertexArrays(1, &trailVAO);
     glGenBuffers(1, &trailVBO);
@@ -120,21 +157,49 @@ int main()
     glEnableVertexAttribArray(0);
     glBindVertexArray(0);
 
+    // Controlos temporários de validação visual.
+    bool panoramicView = false;
+    bool wireframeView = false;
+    bool f1WasPressed = false;
+    bool f2WasPressed = false;
 
+    // Azul-claro para distinguir o terreno do fundo.
+    glClearColor(0.35f, 0.65f, 0.90f, 1.0f);
 
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-
-    // 6. Render loop
+    // 7. Render loop
     do {
         float currentFrame = static_cast<float>(glfwGetTime());
         deltaTime = currentFrame - lastFrame;
         lastFrame = currentFrame;
 
+        const bool f1Pressed = glfwGetKey(window, GLFW_KEY_F1) == GLFW_PRESS;
+        const bool f2Pressed = glfwGetKey(window, GLFW_KEY_F2) == GLFW_PRESS;
+        if (f1Pressed && !f1WasPressed) {
+            panoramicView = !panoramicView;
+        }
+        if (f2Pressed && !f2WasPressed) {
+            wireframeView = !wireframeView;
+        }
+        f1WasPressed = f1Pressed;
+        f2WasPressed = f2Pressed;
+
+        glPolygonMode(GL_FRONT_AND_BACK,
+                      wireframeView ? GL_LINE : GL_FILL);
+
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-        
-        camera.update(spline, deltaTime);
-        glm::mat4 View = camera.getViewMatrix();
+        // A câmara original continua a ser actualizada, mas a vista usada
+        // pode ser temporariamente substituída pela vista panorâmica.
+        camera.update(terrainSpline, deltaTime);
+        glm::mat4 View;
+        if (panoramicView) {
+            const glm::vec3 panoramicPosition(0.0f, 32.0f, 48.0f);
+            const glm::vec3 terrainCenter(0.0f, 4.0f, 0.0f);
+            View = glm::lookAt(panoramicPosition, terrainCenter,
+                               glm::vec3(0.0f, 1.0f, 0.0f));
+        } else {
+            View = camera.getViewMatrix();
+        }
 
         glm::mat4 Projection = glm::perspective(
             glm::radians(45.0f),
@@ -142,9 +207,17 @@ int main()
             0.1f,
             200.0f
         );
+        glm::mat4 Model = glm::mat4(1.0f);
+
+        glUseProgram(terrainProgram);
+        glUniformMatrix4fv(terrainModelLoc, 1, GL_FALSE, glm::value_ptr(Model));
+        glUniformMatrix4fv(terrainViewLoc, 1, GL_FALSE, glm::value_ptr(View));
+        glUniformMatrix4fv(terrainProjectionLoc, 1, GL_FALSE,
+                           glm::value_ptr(Projection));
+        glUniform1f(terrainMaximumHeightLoc, TERRAIN_MAX_HEIGHT);
+        terrain.draw();
+
         glm::mat4 MVP = Projection * View;
-
-
 
         glUseProgram(trailProgram);
         glUniformMatrix4fv(mvpLoc, 1, GL_FALSE, glm::value_ptr(MVP));
@@ -161,10 +234,12 @@ int main()
     } while (glfwGetKey(window, GLFW_KEY_ESCAPE) != GLFW_PRESS &&
              glfwWindowShouldClose(window) == 0);
 
-    // 7. Limpeza
+    // 8. Limpeza
     glDeleteBuffers(1, &trailVBO);
     glDeleteVertexArrays(1, &trailVAO);
     glDeleteProgram(trailProgram);
+    terrain.release();
+    glDeleteProgram(terrainProgram);
 
     glfwTerminate();
     return 0;

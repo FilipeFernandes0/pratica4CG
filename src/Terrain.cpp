@@ -1,3 +1,208 @@
 
 
 
+#include "Terrain.h"
+
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
+#include <algorithm>
+
+Terrain::Terrain()
+    : width(0),
+      depth(0),
+      terrainWidth(0.0f),
+      terrainDepth(0.0f),
+      minimumAltitude(0.0f),
+      maximumAltitude(255.0f),
+      altitudeScale(1.0f),
+      VAO(0),
+      VBO(0),
+      EBO(0) {
+}
+
+Terrain::~Terrain() {
+    releaseMesh();
+}
+
+void Terrain::release() {
+    releaseMesh();
+}
+
+bool Terrain::loadHeightmap(const std::string& path,
+                            float requestedTerrainWidth,
+                            float requestedTerrainDepth,
+                            float requestedMinimumAltitude,
+                            float requestedMaximumAltitude,
+                            float requestedAltitudeScale) {
+    int imageWidth = 0;
+    int imageHeight = 0;
+    int channels = 0;
+
+    unsigned char* pixels = stbi_load(path.c_str(), &imageWidth, &imageHeight,
+                                      &channels, 1);
+    if (pixels == nullptr || imageWidth < 2 || imageHeight < 2) {
+        return false;
+    }
+
+    width = static_cast<unsigned int>(imageWidth);
+    depth = static_cast<unsigned int>(imageHeight);
+    terrainWidth = requestedTerrainWidth;
+    terrainDepth = requestedTerrainDepth;
+    minimumAltitude = requestedMinimumAltitude;
+    maximumAltitude = requestedMaximumAltitude;
+    altitudeScale = requestedAltitudeScale;
+
+    buildMesh(pixels);
+    stbi_image_free(pixels);
+
+    setupMesh();
+    return true;
+}
+
+void Terrain::buildMesh(const unsigned char* pixels) {
+    vertices.clear();
+    indices.clear();
+    vertices.reserve(static_cast<size_t>(width) * depth);
+    indices.reserve(static_cast<size_t>(width - 1) * (depth - 1) * 6);
+
+    for (unsigned int row = 0; row < depth; ++row) {
+        for (unsigned int column = 0; column < width; ++column) {
+            const unsigned int pixelIndex = row * width + column;
+            const float x = (static_cast<float>(column) /
+                             static_cast<float>(width - 1) - 0.5f) * terrainWidth;
+            const float z = (static_cast<float>(row) /
+                             static_cast<float>(depth - 1) - 0.5f) * terrainDepth;
+
+            Vertex vertex;
+            vertex.Position = glm::vec3(x, pixelHeight(pixels[pixelIndex]), z);
+            vertex.Normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            vertex.TexCoords = glm::vec2(
+                static_cast<float>(column) / static_cast<float>(width - 1),
+                static_cast<float>(row) / static_cast<float>(depth - 1));
+            vertices.push_back(vertex);
+        }
+    }
+
+    for (unsigned int row = 0; row < depth - 1; ++row) {
+        for (unsigned int column = 0; column < width - 1; ++column) {
+            const unsigned int topLeft = row * width + column;
+            const unsigned int topRight = topLeft + 1;
+            const unsigned int bottomLeft = (row + 1) * width + column;
+            const unsigned int bottomRight = bottomLeft + 1;
+
+            indices.push_back(topLeft);
+            indices.push_back(bottomLeft);
+            indices.push_back(topRight);
+
+            indices.push_back(topRight);
+            indices.push_back(bottomLeft);
+            indices.push_back(bottomRight);
+        }
+    }
+}
+
+void Terrain::setupMesh() {
+    releaseMesh();
+
+    glGenVertexArrays(1, &VAO);
+    glGenBuffers(1, &VBO);
+    glGenBuffers(1, &EBO);
+
+    glBindVertexArray(VAO);
+
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
+                 vertices.data(), GL_STATIC_DRAW);
+
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(indices.size() * sizeof(unsigned int)),
+                 indices.data(), GL_STATIC_DRAW);
+
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(offsetof(Vertex, Position)));
+    glEnableVertexAttribArray(0);
+
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(offsetof(Vertex, Normal)));
+    glEnableVertexAttribArray(1);
+
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(offsetof(Vertex, TexCoords)));
+    glEnableVertexAttribArray(2);
+
+    glBindVertexArray(0);
+}
+
+void Terrain::draw() const {
+    glBindVertexArray(VAO);
+    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()),
+                   GL_UNSIGNED_INT, nullptr);
+    glBindVertexArray(0);
+}
+
+float Terrain::getHeight(float x, float z) const {
+    if (vertices.empty()) {
+        return 0.0f;
+    }
+
+    const float normalizedX = (x / terrainWidth) + 0.5f;
+    const float normalizedZ = (z / terrainDepth) + 0.5f;
+    const float clampedX = std::max(0.0f, std::min(1.0f, normalizedX));
+    const float clampedZ = std::max(0.0f, std::min(1.0f, normalizedZ));
+
+    const float gridX = clampedX * static_cast<float>(width - 1);
+    const float gridZ = clampedZ * static_cast<float>(depth - 1);
+    const unsigned int column = std::min(
+        static_cast<unsigned int>(gridX), width - 2);
+    const unsigned int row = std::min(
+        static_cast<unsigned int>(gridZ), depth - 2);
+    const float fractionX = gridX - static_cast<float>(column);
+    const float fractionZ = gridZ - static_cast<float>(row);
+
+    const float topLeft = vertices[row * width + column].Position.y;
+    const float topRight = vertices[row * width + column + 1].Position.y;
+    const float bottomLeft = vertices[(row + 1) * width + column].Position.y;
+    const float bottomRight =
+        vertices[(row + 1) * width + column + 1].Position.y;
+
+    if (fractionX + fractionZ <= 1.0f) {
+        return topLeft + fractionX * (topRight - topLeft) +
+               fractionZ * (bottomLeft - topLeft);
+    }
+
+    return bottomRight + (1.0f - fractionX) * (topRight - bottomRight) +
+           (1.0f - fractionZ) * (bottomLeft - bottomRight);
+}
+
+unsigned int Terrain::getWidth() const {
+    return width;
+}
+
+unsigned int Terrain::getDepth() const {
+    return depth;
+}
+
+float Terrain::pixelHeight(unsigned char pixel) const {
+    const float normalizedPixel = static_cast<float>(pixel) / 255.0f;
+    const float altitude = minimumAltitude +
+        normalizedPixel * (maximumAltitude - minimumAltitude);
+    return (altitude - minimumAltitude) * altitudeScale;
+}
+
+void Terrain::releaseMesh() {
+    if (EBO != 0) {
+        glDeleteBuffers(1, &EBO);
+        EBO = 0;
+    }
+    if (VBO != 0) {
+        glDeleteBuffers(1, &VBO);
+        VBO = 0;
+    }
+    if (VAO != 0) {
+        glDeleteVertexArrays(1, &VAO);
+        VAO = 0;
+    }
+}
