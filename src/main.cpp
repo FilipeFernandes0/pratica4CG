@@ -15,12 +15,18 @@ GLFWwindow* window;
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 using namespace glm;
+GLuint VertexArrayID;
+GLuint programID;
 
 // Os nossos headers
 #include "shader.hpp"
 #include "Trail.hpp"
 #include "Camera.hpp"
 #include "Terrain.h"
+#include "Knots.hpp"
+#include "Input.hpp"
+#include <common/model.hpp>
+
 
 const unsigned int SCR_WIDTH = 1280;
 const unsigned int SCR_HEIGHT = 720;
@@ -31,12 +37,13 @@ int alturaJanela = SCR_HEIGHT;
 float deltaTime = 0.0f;
 float lastFrame = 0.0f;
 Camera camera;
+Model* bikeHandsModel;
 
 // Parâmetros do terreno e da adaptação da pista.
 const float TERRAIN_MIN_ALTITUDE = 375.0f;
 const float TERRAIN_MAX_ALTITUDE = 1993.0f;
 const float TERRAIN_MAX_HEIGHT = 6.0f;
-const float TRAIL_TERRAIN_MARGIN = 0.30f;
+const float TRAIL_TERRAIN_MARGIN = 0.02f;
 
 //--------------------------------------------------------------------------------
 void framebuffer_size_callback(GLFWwindow* janela, int largura, int altura)
@@ -46,6 +53,40 @@ void framebuffer_size_callback(GLFWwindow* janela, int largura, int altura)
         alturaJanela = altura;
         glViewport(0, 0, largura, altura);
     }
+}
+
+void transferDataToGPUMemory(void)
+{
+   glGenVertexArrays(1, &VertexArrayID);
+    glBindVertexArray(VertexArrayID);
+    
+    programID = LoadShaders( 
+        "shaders/handlebar.vert", 
+        "shaders/handlebar.frag" 
+    );
+
+    bikeHandsModel = new Model("assets/model/model.obj");
+   
+
+
+}
+
+void drawBikeHands(){
+     GLuint MatrixID = glGetUniformLocation(programID, "uMVP");
+
+    glClear(GL_DEPTH_BUFFER_BIT);
+
+    glm::mat4 handlebarProjection = glm::perspective(
+        glm::radians(65.0f),
+        static_cast<float>(larguraJanela) / static_cast<float>(alturaJanela),
+        0.01f, 10.0f);
+    glm::mat4 handlebarModel = glm::translate(glm::mat4(1.0f),
+                                                glm::vec3(0.0f, -0.70f, -1.30f));
+    glm::mat4 handlebarMVP = handlebarProjection * handlebarModel;
+
+    glUseProgram(programID);
+    glUniformMatrix4fv(MatrixID, 1, GL_FALSE, glm::value_ptr(handlebarMVP));
+    bikeHandsModel->Draw(programID);
 }
 
 //--------------------------------------------------------------------------------
@@ -86,6 +127,7 @@ int main()
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
+    transferDataToGPUMemory();
 
     // 3. Carregar shaders do terreno
     GLuint terrainProgram = LoadShaders("shaders/terrain.vert", "shaders/terrain.frag");
@@ -148,13 +190,8 @@ int main()
     GLint colorLoc = glGetUniformLocation(trailProgram, "uColor");
     GLint sizeLoc = glGetUniformLocation(trailProgram, "pointSize");
 
-    // 5. Criar os pontos de controlo e gerar a spline
-    std::vector<Point3D> knots = {
-        { -10.0f, 0.0f, -10.0f },
-        {   0.0f, 0.0f, -15.0f },
-        {  10.0f, 0.0f,  -5.0f },
-        {   5.0f, 0.0f,  10.0f }
-    };
+        // GR33 Grande Rota do Zezere: Penhas da Saude ate ao limite sul do mapa.
+        std::vector<Point3D> knots = GetKnots();
 
     NaturalCubicSpline3D originalSpline;
     originalSpline.BuildSpline(knots);
@@ -163,7 +200,7 @@ int main()
     // Apenas a coordenada Y é substituída pela altura do terreno.
     std::vector<Point3D> curvePoints;
     const float originalMaxT = originalSpline.GetMaxT();
-    const int samples = 400;
+    const int samples = 2000;
     for (int i = 0; i <= samples; ++i) {
         const float t = (static_cast<float>(i) / samples) * originalMaxT;
         Point3D point = originalSpline.Evaluate(t);
@@ -225,11 +262,12 @@ int main()
 
         // A câmara original continua a ser actualizada, mas a vista usada
         // pode ser temporariamente substituída pela vista panorâmica.
+        processInput(window,camera);
         camera.update(terrainSpline, deltaTime);
         glm::mat4 View;
         if (panoramicView) {
-            const glm::vec3 panoramicPosition(0.0f, 32.0f, 48.0f);
-            const glm::vec3 terrainCenter(0.0f, 4.0f, 0.0f);
+            const glm::vec3 panoramicPosition(0.0f, 55.0f, 20.0f);
+            const glm::vec3 terrainCenter(0.0f, 0.0f, 0.0f);
             View = glm::lookAt(panoramicPosition, terrainCenter,
                                glm::vec3(0.0f, 1.0f, 0.0f));
         } else {
@@ -237,9 +275,9 @@ int main()
         }
 
         glm::mat4 Projection = glm::perspective(
-            glm::radians(45.0f),
+            glm::radians(65.0f),
             static_cast<float>(larguraJanela) / static_cast<float>(alturaJanela),
-            0.1f,
+            panoramicView ? 0.1f : 0.005f,
             200.0f
         );
         glm::mat4 Model = glm::mat4(1.0f);
@@ -268,6 +306,9 @@ int main()
         glBindVertexArray(trailVAO);
         glDrawArrays(GL_LINE_STRIP, 0, static_cast<GLsizei>(curvePoints.size()));
         glBindVertexArray(0);
+        if(!panoramicView){
+            drawBikeHands();
+        }
 
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -276,12 +317,14 @@ int main()
              glfwWindowShouldClose(window) == 0);
 
     // 8. Limpeza
+    glDeleteVertexArrays(1, &VertexArrayID);
+    glDeleteProgram(programID);
     glDeleteBuffers(1, &trailVBO);
     glDeleteVertexArrays(1, &trailVAO);
     glDeleteProgram(trailProgram);
     terrain.release();
     glDeleteProgram(terrainProgram);
-
+    delete bikeHandsModel;
     glfwTerminate();
     return 0;
 }
