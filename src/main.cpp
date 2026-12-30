@@ -58,7 +58,7 @@ int main()
     }
 
     glfwWindowHint(GLFW_SAMPLES, 4);
-    // OpenGL 4.3 is required by the future compute-shader stage.
+    // OpenGL 4.3 is required by the terrain normal compute shader.
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
@@ -93,6 +93,18 @@ int main()
     GLint terrainViewLoc = glGetUniformLocation(terrainProgram, "uView");
     GLint terrainProjectionLoc = glGetUniformLocation(terrainProgram, "uProjection");
     GLint terrainMaximumHeightLoc = glGetUniformLocation(terrainProgram, "uMaximumHeight");
+    GLint terrainGrassTextureLoc = glGetUniformLocation(terrainProgram, "uGrassTexture");
+    GLint terrainSoilTextureLoc = glGetUniformLocation(terrainProgram, "uSoilTexture");
+    GLint terrainRockTextureLoc = glGetUniformLocation(terrainProgram, "uRockTexture");
+    GLint terrainLightDirectionLoc = glGetUniformLocation(terrainProgram, "uLightDirection");
+
+    GLuint terrainComputeProgram = LoadComputeShader("shaders/terrain.comp");
+    if (terrainComputeProgram == 0) {
+        fprintf(stderr, "Falha ao carregar o Compute Shader do terreno\n");
+        glDeleteProgram(terrainProgram);
+        glfwTerminate();
+        return -1;
+    }
 
     Terrain terrain;
     const float terrainAltitudeScale = TERRAIN_MAX_HEIGHT /
@@ -102,10 +114,33 @@ int main()
                                TERRAIN_MAX_ALTITUDE,
                                terrainAltitudeScale)) {
         fprintf(stderr, "Falha ao carregar o heightmap do terreno\n");
+        glDeleteProgram(terrainComputeProgram);
         glDeleteProgram(terrainProgram);
         glfwTerminate();
         return -1;
     }
+    if (!terrain.calculateNormals(terrainComputeProgram)) {
+        fprintf(stderr, "Falha ao calcular as normais do terreno na GPU\n");
+        glDeleteProgram(terrainComputeProgram);
+        glDeleteProgram(terrainProgram);
+        terrain.release();
+        glfwTerminate();
+        return -1;
+    }
+    glDeleteProgram(terrainComputeProgram);
+    if (!terrain.loadTextures("assets/textures/grass.jpg",
+                              "assets/textures/dirt.jpg",
+                              "assets/textures/rock.jpg")) {
+        fprintf(stderr, "Falha ao carregar as texturas do terreno\n");
+        glDeleteProgram(terrainProgram);
+        terrain.release();
+        glfwTerminate();
+        return -1;
+    }
+    glUseProgram(terrainProgram);
+    glUniform1i(terrainGrassTextureLoc, 0);
+    glUniform1i(terrainSoilTextureLoc, 1);
+    glUniform1i(terrainRockTextureLoc, 2);
 
     // 4. Carregar shaders da pista
     GLuint trailProgram = LoadShaders("shaders/trail.vert", "shaders/trail.frag");
@@ -208,6 +243,10 @@ int main()
             200.0f
         );
         glm::mat4 Model = glm::mat4(1.0f);
+        const glm::vec3 sunDirection =
+            glm::normalize(glm::vec3(-0.45f, 0.82f, 0.35f));
+        const glm::vec3 viewLightDirection =
+            glm::normalize(glm::mat3(View) * sunDirection);
 
         glUseProgram(terrainProgram);
         glUniformMatrix4fv(terrainModelLoc, 1, GL_FALSE, glm::value_ptr(Model));
@@ -215,6 +254,8 @@ int main()
         glUniformMatrix4fv(terrainProjectionLoc, 1, GL_FALSE,
                            glm::value_ptr(Projection));
         glUniform1f(terrainMaximumHeightLoc, TERRAIN_MAX_HEIGHT);
+        glUniform3fv(terrainLightDirectionLoc, 1,
+                 glm::value_ptr(viewLightDirection));
         terrain.draw();
 
         glm::mat4 MVP = Projection * View;

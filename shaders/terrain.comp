@@ -1,0 +1,37 @@
+#version 430 core
+
+layout (local_size_x = 16, local_size_y = 16) in;
+
+layout (r32f, binding = 0) readonly uniform image2D uHeightmap;
+layout (std430, binding = 0) writeonly buffer NormalBuffer {
+	vec4 normals[];
+};
+
+uniform vec2 uCellSize;
+
+void main() {
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 dimensions = imageSize(uHeightmap);
+	if (any(greaterThanEqual(pixel, dimensions))) {
+		return;
+	}
+
+	ivec2 left = ivec2(max(pixel.x - 1, 0), pixel.y);
+	ivec2 right = ivec2(min(pixel.x + 1, dimensions.x - 1), pixel.y);
+	ivec2 up = ivec2(pixel.x, max(pixel.y - 1, 0));
+	ivec2 down = ivec2(pixel.x, min(pixel.y + 1, dimensions.y - 1));
+
+	float heightLeft = imageLoad(uHeightmap, left).r;
+	float heightRight = imageLoad(uHeightmap, right).r;
+	float heightUp = imageLoad(uHeightmap, up).r;
+	float heightDown = imageLoad(uHeightmap, down).r;
+
+	float slopeX = (heightRight - heightLeft) /
+				   (float(right.x - left.x) * uCellSize.x);
+	float slopeZ = (heightDown - heightUp) /
+				   (float(down.y - up.y) * uCellSize.y);
+	vec3 normal = normalize(vec3(-slopeX, 1.0, -slopeZ));
+
+	uint index = uint(pixel.y * dimensions.x + pixel.x);
+	normals[index] = vec4(normal, 0.0);
+}

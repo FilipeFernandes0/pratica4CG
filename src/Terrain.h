@@ -23,6 +23,10 @@ public:
                        float minimumAltitude,
                        float maximumAltitude,
                        float altitudeScale);
+    bool loadTextures(const std::string& grassPath,
+                      const std::string& soilPath,
+                      const std::string& rockPath);
+    bool calculateNormals(GLuint computeProgram);
 
     void release();
     void draw() const;
@@ -46,10 +50,14 @@ private:
     GLuint VAO;
     GLuint VBO;
     GLuint EBO;
+    GLuint normalBuffer;
+    GLuint textures[3];
 
     void buildMesh(const unsigned char* pixels);
     void setupMesh();
     void releaseMesh();
+    void releaseTextures();
+    bool loadTexture(const std::string& path, GLuint& texture);
     float pixelHeight(unsigned char pixel) const;
 };
 
