@@ -108,4 +108,54 @@ GLuint LoadShaders(const char * vertex_file_path,const char * fragment_file_path
 	return ProgramID;
 }
 
+GLuint LoadComputeShader(const char * compute_file_path) {
+	printf("Compiling compute shader: %s\n", compute_file_path);
+	std::ifstream computeStream(compute_file_path, std::ios::in);
+	if (!computeStream.is_open()) {
+		printf("Impossible to open %s\n", compute_file_path);
+		return 0;
+	}
+
+	std::stringstream sourceStream;
+	sourceStream << computeStream.rdbuf();
+	const std::string source = sourceStream.str();
+	const char * sourcePointer = source.c_str();
+
+	GLuint computeShader = glCreateShader(GL_COMPUTE_SHADER);
+	glShaderSource(computeShader, 1, &sourcePointer, NULL);
+	glCompileShader(computeShader);
+
+	GLint result = GL_FALSE;
+	GLint logLength = 0;
+	glGetShaderiv(computeShader, GL_COMPILE_STATUS, &result);
+	glGetShaderiv(computeShader, GL_INFO_LOG_LENGTH, &logLength);
+	if (logLength > 1) {
+		std::vector<char> log(static_cast<size_t>(logLength));
+		glGetShaderInfoLog(computeShader, logLength, NULL, log.data());
+		printf("%s\n", log.data());
+	}
+	if (result == GL_FALSE) {
+		glDeleteShader(computeShader);
+		return 0;
+	}
+
+	GLuint program = glCreateProgram();
+	glAttachShader(program, computeShader);
+	glLinkProgram(program);
+	glGetProgramiv(program, GL_LINK_STATUS, &result);
+	glGetProgramiv(program, GL_INFO_LOG_LENGTH, &logLength);
+	if (logLength > 1) {
+		std::vector<char> log(static_cast<size_t>(logLength));
+		glGetProgramInfoLog(program, logLength, NULL, log.data());
+		printf("%s\n", log.data());
+	}
+
+	glDeleteShader(computeShader);
+	if (result == GL_FALSE) {
+		glDeleteProgram(program);
+		return 0;
+	}
+	return program;
+}
+
 

@@ -7,6 +7,8 @@
 #include "stb_image.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdio>
 
 Terrain::Terrain()
     : width(0),
@@ -18,15 +20,19 @@ Terrain::Terrain()
       altitudeScale(1.0f),
       VAO(0),
       VBO(0),
-      EBO(0) {
+            EBO(0),
+            normalBuffer(0),
+            textures{0, 0, 0} {
 }
 
 Terrain::~Terrain() {
     releaseMesh();
+        releaseTextures();
 }
 
 void Terrain::release() {
     releaseMesh();
+        releaseTextures();
 }
 
 bool Terrain::loadHeightmap(const std::string& path,
@@ -57,6 +63,60 @@ bool Terrain::loadHeightmap(const std::string& path,
     stbi_image_free(pixels);
 
     setupMesh();
+    return true;
+}
+
+bool Terrain::loadTextures(const std::string& grassPath,
+                           const std::string& soilPath,
+                           const std::string& rockPath) {
+    releaseTextures();
+    const std::string paths[3] = { grassPath, soilPath, rockPath };
+    for (unsigned int i = 0; i < 3; ++i) {
+        if (!loadTexture(paths[i], textures[i])) {
+            releaseTextures();
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Terrain::calculateNormals(GLuint computeProgram) {
+    if (computeProgram == 0 || normalBuffer == 0 || vertices.empty()) {
+        return false;
+    }
+
+    std::vector<float> heights;
+    heights.reserve(vertices.size());
+    for (size_t i = 0; i < vertices.size(); ++i) {
+        heights.push_back(vertices[i].Position.y);
+    }
+
+    GLuint heightTexture = 0;
+    glGenTextures(1, &heightTexture);
+    glBindTexture(GL_TEXTURE_2D, heightTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, static_cast<GLsizei>(width),
+                 static_cast<GLsizei>(depth), 0, GL_RED, GL_FLOAT,
+                 heights.data());
+    glBindImageTexture(0, heightTexture, 0, GL_FALSE, 0, GL_READ_ONLY,
+                       GL_R32F);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, normalBuffer);
+
+    glUseProgram(computeProgram);
+    const GLint cellSizeLocation =
+        glGetUniformLocation(computeProgram, "uCellSize");
+    glUniform2f(cellSizeLocation,
+                terrainWidth / static_cast<float>(width - 1),
+                terrainDepth / static_cast<float>(depth - 1));
+    glDispatchCompute((width + 15) / 16, (depth + 15) / 16, 1);
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT |
+                    GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT);
+    std::printf("Terrain normals computed on GPU: %u x %u\n", width, depth);
+
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
+    glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDeleteTextures(1, &heightTexture);
+    glUseProgram(0);
     return true;
 }
 
@@ -108,6 +168,7 @@ void Terrain::setupMesh() {
     glGenVertexArrays(1, &VAO);
     glGenBuffers(1, &VBO);
     glGenBuffers(1, &EBO);
+    glGenBuffers(1, &normalBuffer);
 
     glBindVertexArray(VAO);
 
@@ -125,8 +186,11 @@ void Terrain::setupMesh() {
                           reinterpret_cast<void*>(offsetof(Vertex, Position)));
     glEnableVertexAttribArray(0);
 
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                          reinterpret_cast<void*>(offsetof(Vertex, Normal)));
+    glBindBuffer(GL_ARRAY_BUFFER, normalBuffer);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(vertices.size() * sizeof(glm::vec4)),
+                 nullptr, GL_DYNAMIC_COPY);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec4), nullptr);
     glEnableVertexAttribArray(1);
 
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
@@ -137,10 +201,15 @@ void Terrain::setupMesh() {
 }
 
 void Terrain::draw() const {
+    for (unsigned int i = 0; i < 3; ++i) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, textures[i]);
+    }
     glBindVertexArray(VAO);
     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indices.size()),
                    GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
+    glActiveTexture(GL_TEXTURE0);
 }
 
 float Terrain::getHeight(float x, float z) const {
@@ -201,8 +270,47 @@ void Terrain::releaseMesh() {
         glDeleteBuffers(1, &VBO);
         VBO = 0;
     }
+    if (normalBuffer != 0) {
+        glDeleteBuffers(1, &normalBuffer);
+        normalBuffer = 0;
+    }
     if (VAO != 0) {
         glDeleteVertexArrays(1, &VAO);
         VAO = 0;
     }
+}
+
+void Terrain::releaseTextures() {
+    for (unsigned int i = 0; i < 3; ++i) {
+        if (textures[i] != 0) {
+            glDeleteTextures(1, &textures[i]);
+            textures[i] = 0;
+        }
+    }
+}
+
+bool Terrain::loadTexture(const std::string& path, GLuint& texture) {
+    int imageWidth = 0;
+    int imageHeight = 0;
+    int channels = 0;
+    unsigned char* pixels = stbi_load(path.c_str(), &imageWidth, &imageHeight,
+                                      &channels, 3);
+    if (pixels == nullptr || imageWidth < 1 || imageHeight < 1) {
+        return false;
+    }
+
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, imageWidth, imageHeight, 0,
+                 GL_RGB, GL_UNSIGNED_BYTE, pixels);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                    GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    stbi_image_free(pixels);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return true;
 }
