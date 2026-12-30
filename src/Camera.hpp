@@ -12,6 +12,13 @@ private:
     bool brake = false;
     bool restart = false;
     float height = 0.05f;
+    float steerAngle = 0.0f;
+    float leanAngle = 0.0f;
+    float bounce = 0.0f;
+    float bounceSpeed = 0.0f;
+    float previousGrade = 0.0f;
+    float bobPhase = 0.0f;
+    float bobAmount = 0.0f;
 
 
     glm::vec3 camPosition = glm::vec3(0.0f, 0.0f, 0.0f);
@@ -27,6 +34,10 @@ public:
     }
     void setRestart(bool value){restart = value;
     }
+
+    float getSteerAngle() const { return steerAngle; }
+    float getLeanAngle() const { return leanAngle; }
+    float getBounce() const { return bounce; }
 
 
 };
