@@ -80,8 +80,18 @@ void drawBikeHands(){
         glm::radians(65.0f),
         static_cast<float>(larguraJanela) / static_cast<float>(alturaJanela),
         0.01f, 10.0f);
-    glm::mat4 handlebarModel = glm::translate(glm::mat4(1.0f),
-                                                glm::vec3(0.0f, -0.70f, -1.30f));
+        // Centro da direcao, em torno do qual o guiador roda
+    const glm::vec3 steerPivot(0.0f, 0.0f, -0.45f);
+
+    // Le-se de baixo para cima: virar, colocar a frente da camara, inclinar
+    glm::mat4 handlebarModel = glm::mat4(1.0f);
+
+    handlebarModel = glm::rotate(handlebarModel, camera.getLeanAngle(), glm::vec3(0.0f, 0.0f, 1.0f));
+    handlebarModel = glm::translate(handlebarModel, glm::vec3(0.0f, -0.70f, -1.30f));
+    handlebarModel = glm::translate(handlebarModel, steerPivot);
+    handlebarModel = glm::rotate(handlebarModel, camera.getSteerAngle(), glm::vec3(0.0f, 1.0f, 0.0f));
+    handlebarModel = glm::translate(handlebarModel, -steerPivot);
+    handlebarModel = glm::translate(handlebarModel, glm::vec3(0.0f, -0.70f + camera.getBounce(), -1.30f));
     glm::mat4 handlebarMVP = handlebarProjection * handlebarModel;
 
     glUseProgram(programID);
