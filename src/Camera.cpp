@@ -7,7 +7,7 @@ void Camera::update(const NaturalCubicSpline3D& trail, float deltaTime){
         return;
     }
     const float slopeDistance = 0.2f;
-    const float verticalExaggeration = 2.5f;
+    const float verticalExaggeration = 2.0f;
     Point3D here = trail.Evaluate(t);
     Point3D ahead = trail.Evaluate(glm::min(t + slopeDistance, maxT));
     float horizontal = glm::length(glm::vec2(ahead.x - here.x, ahead.z - here.z));

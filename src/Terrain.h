@@ -1,4 +1,4 @@
-
+#include <functional>
 
 
 
@@ -34,6 +34,8 @@ public:
 
     unsigned int getWidth() const;
     unsigned int getDepth() const;
+
+    void editHeights(const std::function<float(float, float, float)>& edit);
 
 private:
     unsigned int width;

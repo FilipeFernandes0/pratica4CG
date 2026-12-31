@@ -25,6 +25,7 @@ GLuint programID;
 #include "Terrain.h"
 #include "Knots.hpp"
 #include "Input.hpp"
+#include "TrailRibbon.hpp"
 #include <common/model.hpp>
 
 
@@ -42,7 +43,7 @@ Model* bikeHandsModel;
 // Parâmetros do terreno e da adaptação da pista.
 const float TERRAIN_MIN_ALTITUDE = 375.0f;
 const float TERRAIN_MAX_ALTITUDE = 1993.0f;
-const float TERRAIN_MAX_HEIGHT = 6.0f;
+const float TERRAIN_MAX_HEIGHT = 4.0f;
 const float TRAIL_TERRAIN_MARGIN = 0.02f;
 
 //--------------------------------------------------------------------------------
@@ -71,7 +72,7 @@ void transferDataToGPUMemory(void)
 
 }
 
-void drawBikeHands(){
+void drawBikeHands(const glm::vec3& lightDirection){
      GLuint MatrixID = glGetUniformLocation(programID, "uMVP");
 
     glClear(GL_DEPTH_BUFFER_BIT);
@@ -87,7 +88,6 @@ void drawBikeHands(){
     glm::mat4 handlebarModel = glm::mat4(1.0f);
 
     handlebarModel = glm::rotate(handlebarModel, camera.getLeanAngle(), glm::vec3(0.0f, 0.0f, 1.0f));
-    handlebarModel = glm::translate(handlebarModel, glm::vec3(0.0f, -0.70f, -1.30f));
     handlebarModel = glm::translate(handlebarModel, steerPivot);
     handlebarModel = glm::rotate(handlebarModel, camera.getSteerAngle(), glm::vec3(0.0f, 1.0f, 0.0f));
     handlebarModel = glm::translate(handlebarModel, -steerPivot);
@@ -96,6 +96,14 @@ void drawBikeHands(){
 
     glUseProgram(programID);
     glUniformMatrix4fv(MatrixID, 1, GL_FALSE, glm::value_ptr(handlebarMVP));
+    const glm::mat3 normalMatrix =
+        glm::transpose(glm::inverse(glm::mat3(handlebarModel)));
+    glUniformMatrix4fv(glGetUniformLocation(programID, "uModelView"),
+                       1, GL_FALSE, glm::value_ptr(handlebarModel));
+    glUniformMatrix3fv(glGetUniformLocation(programID, "uNormalMatrix"),
+                       1, GL_FALSE, glm::value_ptr(normalMatrix));
+    glUniform3fv(glGetUniformLocation(programID, "uLightDirection"),
+                 1, glm::value_ptr(lightDirection));
     bikeHandsModel->Draw(programID);
 }
 
@@ -171,6 +179,7 @@ int main()
         glfwTerminate();
         return -1;
     }
+    flattenTerrainUnderTrail(GetKnots(), terrain);
     if (!terrain.calculateNormals(terrainComputeProgram)) {
         fprintf(stderr, "Falha ao calcular as normais do terreno na GPU\n");
         glDeleteProgram(terrainComputeProgram);
@@ -218,11 +227,27 @@ int main()
         curvePoints.push_back(point);
     }
 
+     const int smoothRadius = 20;
+    std::vector<Point3D> original = curvePoints;
+    const int count = static_cast<int>(curvePoints.size());
+
+    for (int i = 0; i < count; ++i) {
+        float sum = 0.0f;
+        int used = 0;
+        for (int j = i - smoothRadius; j <= i + smoothRadius; ++j) {
+            if (j >= 0 && j < count) {
+                sum += original[j].y;
+                ++used;
+            }
+        }
+        curvePoints[i].y = sum / used;
+    }
+
     // Esta spline serve para a navegação e para a câmara, mantendo os
     // pontos horizontais da trajectória original e as novas altitudes.
     NaturalCubicSpline3D terrainSpline;
     terrainSpline.BuildSpline(curvePoints);
-
+    initTrailRibbon(terrainSpline, terrain);
     // 6. Enviar os pontos para a GPU (VAO + VBO)
     GLuint trailVAO, trailVBO;
     glGenVertexArrays(1, &trailVAO);
@@ -308,16 +333,21 @@ int main()
 
         glm::mat4 MVP = Projection * View;
 
-        glUseProgram(trailProgram);
-        glUniformMatrix4fv(mvpLoc, 1, GL_FALSE, glm::value_ptr(MVP));
-        glUniform3f(colorLoc, 0.25f, 0.95f, 0.35f); // verde
-        glUniform1f(sizeLoc, 1.0f);
+        if (panoramicView) {
+            glUseProgram(trailProgram);
+            glUniformMatrix4fv(mvpLoc, 1, GL_FALSE, glm::value_ptr(MVP));
+            glUniform3f(colorLoc, 0.25f, 0.95f, 0.35f); 
+            glUniform1f(sizeLoc, 1.0f);
 
-        glBindVertexArray(trailVAO);
-        glDrawArrays(GL_LINE_STRIP, 0, static_cast<GLsizei>(curvePoints.size()));
-        glBindVertexArray(0);
-        if(!panoramicView){
-            drawBikeHands();
+            glBindVertexArray(trailVAO);
+            glDrawArrays(GL_LINE_STRIP, 0, static_cast<GLsizei>(curvePoints.size()));
+            glBindVertexArray(0);
+        } else {
+            drawTrailRibbon(MVP,glm::vec3(glm::inverse(View)[3]));
+        }
+
+        if (!panoramicView) {
+            drawBikeHands(viewLightDirection);
         }
 
         glfwSwapBuffers(window);
@@ -334,6 +364,7 @@ int main()
     glDeleteProgram(trailProgram);
     terrain.release();
     glDeleteProgram(terrainProgram);
+    cleanupTrailRibbon();
     delete bikeHandsModel;
     glfwTerminate();
     return 0;
