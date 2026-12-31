@@ -192,7 +192,7 @@ void Terrain::setupMesh() {
                  nullptr, GL_DYNAMIC_COPY);
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(glm::vec4), nullptr);
     glEnableVertexAttribArray(1);
-
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                           reinterpret_cast<void*>(offsetof(Vertex, TexCoords)));
     glEnableVertexAttribArray(2);
@@ -313,4 +313,15 @@ bool Terrain::loadTexture(const std::string& path, GLuint& texture) {
     stbi_image_free(pixels);
     glBindTexture(GL_TEXTURE_2D, 0);
     return true;
+}
+
+void Terrain::editHeights(const std::function<float(float, float, float)>& edit) {
+    for (Vertex& v : vertices) {
+        v.Position.y = edit(v.Position.x, v.Position.z, v.Position.y);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0,
+                    static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)),
+                    vertices.data());
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
