@@ -27,6 +27,7 @@ public:
                       const std::string& soilPath,
                       const std::string& rockPath);
     bool calculateNormals(GLuint computeProgram);
+    bool validateNormals(float tolerance = 0.0001f) const;
 
     void release();
     void draw() const;

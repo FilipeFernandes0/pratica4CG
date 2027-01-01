@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <cmath>
 
 Terrain::Terrain()
     : width(0),
@@ -107,10 +108,23 @@ bool Terrain::calculateNormals(GLuint computeProgram) {
     glUniform2f(cellSizeLocation,
                 terrainWidth / static_cast<float>(width - 1),
                 terrainDepth / static_cast<float>(depth - 1));
+    GLuint timerQuery = 0;
+    glGenQueries(1, &timerQuery);
+    glBeginQuery(GL_TIME_ELAPSED, timerQuery);
     glDispatchCompute((width + 15) / 16, (depth + 15) / 16, 1);
+    glEndQuery(GL_TIME_ELAPSED);
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT |
-                    GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT);
-    std::printf("Terrain normals computed on GPU: %u x %u\n", width, depth);
+                    GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT |
+                    GL_BUFFER_UPDATE_BARRIER_BIT);
+
+    GLuint64 elapsedNanoseconds = 0;
+    glGetQueryObjectui64v(timerQuery, GL_QUERY_RESULT, &elapsedNanoseconds);
+    glDeleteQueries(1, &timerQuery);
+    std::printf("Terrain normals computed on GPU: %u x %u, %llu work-groups, %.3f ms\n",
+                width, depth,
+                static_cast<unsigned long long>(((width + 15) / 16) *
+                                                ((depth + 15) / 16)),
+                static_cast<double>(elapsedNanoseconds) / 1000000.0);
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
     glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
@@ -118,6 +132,84 @@ bool Terrain::calculateNormals(GLuint computeProgram) {
     glDeleteTextures(1, &heightTexture);
     glUseProgram(0);
     return true;
+}
+
+bool Terrain::validateNormals(float tolerance) const {
+    if (normalBuffer == 0 || vertices.empty() || width < 2 || depth < 2) {
+        return false;
+    }
+
+    const GLsizeiptr bufferSize = static_cast<GLsizeiptr>(
+        vertices.size() * sizeof(glm::vec4));
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, normalBuffer);
+    const glm::vec4* gpuNormals = static_cast<const glm::vec4*>(
+        glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, bufferSize,
+                         GL_MAP_READ_BIT));
+    if (gpuNormals == nullptr) {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+        return false;
+    }
+
+    const float cellSizeX = terrainWidth / static_cast<float>(width - 1);
+    const float cellSizeZ = terrainDepth / static_cast<float>(depth - 1);
+    float maximumError = 0.0f;
+    float maximumLengthError = 0.0f;
+    bool valid = true;
+
+    for (unsigned int row = 0; row < depth && valid; ++row) {
+        for (unsigned int column = 0; column < width; ++column) {
+            const unsigned int leftColumn = column == 0 ? 0 : column - 1;
+            const unsigned int rightColumn =
+                std::min(column + 1, width - 1);
+            const unsigned int upRow = row == 0 ? 0 : row - 1;
+            const unsigned int downRow = std::min(row + 1, depth - 1);
+
+            const float heightLeft =
+                vertices[row * width + leftColumn].Position.y;
+            const float heightRight =
+                vertices[row * width + rightColumn].Position.y;
+            const float heightUp =
+                vertices[upRow * width + column].Position.y;
+            const float heightDown =
+                vertices[downRow * width + column].Position.y;
+
+            const float slopeX = (heightRight - heightLeft) /
+                (static_cast<float>(rightColumn - leftColumn) * cellSizeX);
+            const float slopeZ = (heightDown - heightUp) /
+                (static_cast<float>(downRow - upRow) * cellSizeZ);
+            const glm::vec3 expected = glm::normalize(
+                glm::vec3(-slopeX, 1.0f, -slopeZ));
+            const glm::vec3 actual = glm::vec3(gpuNormals[row * width + column]);
+            const float error = glm::length(actual - expected);
+            const float lengthError = std::abs(glm::length(actual) - 1.0f);
+            const bool finiteValues =
+                std::isfinite(expected.x) && std::isfinite(expected.y) &&
+                std::isfinite(expected.z) && std::isfinite(actual.x) &&
+                std::isfinite(actual.y) && std::isfinite(actual.z) &&
+                std::isfinite(error) && std::isfinite(lengthError);
+
+            maximumError = std::max(maximumError, error);
+            maximumLengthError = std::max(maximumLengthError, lengthError);
+            if (!finiteValues || error > tolerance ||
+                lengthError > tolerance) {
+                valid = false;
+                break;
+            }
+        }
+    }
+
+    const GLboolean unmapped = glUnmapBuffer(GL_SHADER_STORAGE_BUFFER);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    if (unmapped == GL_FALSE) {
+        valid = false;
+        std::printf("Terrain normal validation: FAILED, SSBO unmap failed\n");
+        return false;
+    }
+    std::printf("Terrain normal validation: %s, max vector error %.7f, "
+                "max length error %.7f\n",
+                valid ? "OK" : "FAILED", maximumError, maximumLengthError);
+    return valid;
 }
 
 void Terrain::buildMesh(const unsigned char* pixels) {
