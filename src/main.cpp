@@ -203,6 +203,13 @@ int main()
         glfwTerminate();
         return -1;
     }
+    if (!terrain.validateNormals()) {
+        fprintf(stderr, "Falha na validacao das normais calculadas na GPU\n");
+        glDeleteProgram(terrainProgram);
+        terrain.release();
+        glfwTerminate();
+        return -1;
+    }
     glDeleteProgram(terrainComputeProgram);
     if (!terrain.loadTextures("assets/textures/grass.jpg",
                               "assets/textures/dirt.jpg",
