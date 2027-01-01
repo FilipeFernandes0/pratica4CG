@@ -11,6 +11,7 @@ uniform mat4 uProjection;
 out float vAltitude;
 out vec2 vTexCoords;
 out vec3 vNormal;
+out vec3 vWorldNormal;
 out vec3 vPosition;
 
 void main() {
@@ -18,6 +19,7 @@ void main() {
     vec4 eyePosition = modelView * vec4(aPos, 1.0);
     vAltitude = aPos.y;
     vTexCoords = aTexCoords;
+    vWorldNormal = normalize(transpose(inverse(mat3(uModel))) * aNormal);
     vNormal = normalize(transpose(inverse(mat3(modelView))) * aNormal);
     vPosition = eyePosition.xyz;
     gl_Position = uProjection * eyePosition;

@@ -3,6 +3,7 @@
 in float vAltitude;
 in vec2 vTexCoords;
 in vec3 vNormal;
+in vec3 vWorldNormal;
 in vec3 vPosition;
 
 uniform float uMaximumHeight;
@@ -20,8 +21,28 @@ void main() {
     vec3 soil = texture(uSoilTexture, tiledCoords).rgb;
     vec3 rock = texture(uRockTexture, tiledCoords).rgb;
 
-    vec3 ground = mix(grass, soil, smoothstep(0.28, 0.48, altitude));
-    ground = mix(ground, rock, smoothstep(0.62, 0.82, altitude));
+    // A normal calculada pelo Compute Shader permite distinguir zonas planas
+    // de encostas, sem depender apenas da altitude.
+    vec3 worldNormal = normalize(vWorldNormal);
+    float slope = 1.0 - clamp(abs(worldNormal.y), 0.0, 1.0);
+
+    // Relva: zonas baixas e pouco inclinadas.
+    float grassWeight = (1.0 - smoothstep(0.10, 0.36, slope)) *
+                        (1.0 - smoothstep(0.28, 0.58, altitude));
+
+    // Rocha: encostas acentuadas ou zonas de maior altitude.
+    float rockBySlope = smoothstep(0.20, 0.62, slope);
+    float rockByAltitude = smoothstep(0.62, 0.88, altitude);
+    float rockWeight = max(rockBySlope, rockByAltitude);
+
+    // A terra ocupa naturalmente a zona intermédia entre os dois materiais.
+    float soilWeight = max(0.0, 1.0 - grassWeight - rockWeight);
+    float totalWeight = grassWeight + soilWeight + rockWeight;
+    grassWeight /= totalWeight;
+    soilWeight /= totalWeight;
+    rockWeight /= totalWeight;
+
+    vec3 ground = grassWeight * grass + soilWeight * soil + rockWeight * rock;
 
     vec3 normal = normalize(vNormal);
     vec3 lightDirection = normalize(uLightDirection);
@@ -30,8 +51,9 @@ void main() {
     vec3 reflectedLight = reflect(-lightDirection, normal);
     float specular = pow(max(dot(viewDirection, reflectedLight), 0.0), 24.0);
 
-    vec3 ambientTerm = 0.22 * ground;
-    vec3 diffuseTerm = 0.78 * diffuse * ground;
-    vec3 specularTerm = 0.08 * specular * vec3(1.0);
-    FragColor = vec4(ambientTerm + diffuseTerm + specularTerm, 1.0);
+    vec3 ambientTerm = 0.30 * ground;
+    vec3 diffuseTerm = 0.72 * diffuse * ground;
+    vec3 fillTerm = 0.035 * ground;
+    vec3 specularTerm = 0.045 * specular * vec3(1.0);
+    FragColor = vec4(ambientTerm + diffuseTerm + fillTerm + specularTerm, 1.0);
 }
