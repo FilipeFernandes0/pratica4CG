@@ -8,6 +8,7 @@
 
 #include "Camera.hpp"
 #include "Terrain.h"
+#include "Fog.hpp"
 #include "../common/model.hpp"
 
 class Vegetation {
@@ -17,7 +18,9 @@ public:
 
     bool load(const Terrain& terrain, const NaturalCubicSpline3D& trail);
     void draw(GLuint shaderProgram, const glm::mat4& viewProjection,
-              const glm::vec3& lightDirection) const;
+              const glm::vec3& lightDirection,
+              const FogSettings& fog,
+              const glm::vec3& cameraPosition) const;
 
 private:
     struct Instance {

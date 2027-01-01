@@ -11,6 +11,10 @@ uniform sampler2D uGrassTexture;
 uniform sampler2D uSoilTexture;
 uniform sampler2D uRockTexture;
 uniform vec3 uLightDirection;
+uniform vec3 uFogColor;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform bool uFogEnabled;
 
 out vec4 FragColor;
 
@@ -55,5 +59,12 @@ void main() {
     vec3 diffuseTerm = 0.72 * diffuse * ground;
     vec3 fillTerm = 0.035 * ground;
     vec3 specularTerm = 0.045 * specular * vec3(1.0);
-    FragColor = vec4(ambientTerm + diffuseTerm + fillTerm + specularTerm, 1.0);
+    vec3 litColor = ambientTerm + diffuseTerm + fillTerm + specularTerm;
+    float fogFactor = 1.0;
+    if (uFogEnabled) {
+        float distanceToCamera = length(vPosition);
+        fogFactor = clamp((uFogEnd - distanceToCamera) /
+                          (uFogEnd - uFogStart), 0.0, 1.0);
+    }
+    FragColor = vec4(mix(uFogColor, litColor, fogFactor), 1.0);
 }

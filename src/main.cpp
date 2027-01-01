@@ -28,6 +28,7 @@ GLuint programID;
 #include "TrailRibbon.hpp"
 #include "Vegetation.hpp"
 #include "Skybox.hpp"
+#include "Fog.hpp"
 #include <common/model.hpp>
 
 
@@ -47,6 +48,12 @@ const float TERRAIN_MIN_ALTITUDE = 375.0f;
 const float TERRAIN_MAX_ALTITUDE = 1993.0f;
 const float TERRAIN_MAX_HEIGHT = 4.0f;
 const float TRAIL_TERRAIN_MARGIN = 0.02f;
+const FogSettings DEFAULT_FOG = {
+    glm::vec3(0.72f, 0.80f, 0.85f),
+    5.0f,
+    28.0f,
+    true
+};
 
 //--------------------------------------------------------------------------------
 void framebuffer_size_callback(GLFWwindow* janela, int largura, int altura)
@@ -297,6 +304,8 @@ int main()
     bool wireframeView = false;
     bool f1WasPressed = false;
     bool f2WasPressed = false;
+    bool f3WasPressed = false;
+    FogSettings fog = DEFAULT_FOG;
 
     // Azul-claro para distinguir o terreno do fundo.
     glClearColor(0.35f, 0.65f, 0.90f, 1.0f);
@@ -309,14 +318,22 @@ int main()
 
         const bool f1Pressed = glfwGetKey(window, GLFW_KEY_F1) == GLFW_PRESS;
         const bool f2Pressed = glfwGetKey(window, GLFW_KEY_F2) == GLFW_PRESS;
+        const bool f3Pressed = glfwGetKey(window, GLFW_KEY_F3) == GLFW_PRESS;
         if (f1Pressed && !f1WasPressed) {
             panoramicView = !panoramicView;
         }
         if (f2Pressed && !f2WasPressed) {
             wireframeView = !wireframeView;
         }
+        if (f3Pressed && !f3WasPressed) {
+            fog.enabled = !fog.enabled;
+            std::printf("Nevoeiro %s (F3): start=%.1f end=%.1f\n",
+                        fog.enabled ? "ativo" : "inativo",
+                        fog.startDistance, fog.endDistance);
+        }
         f1WasPressed = f1Pressed;
         f2WasPressed = f2Pressed;
+        f3WasPressed = f3Pressed;
 
         glPolygonMode(GL_FRONT_AND_BACK,
                       wireframeView ? GL_LINE : GL_FILL);
@@ -348,6 +365,7 @@ int main()
             glm::normalize(glm::vec3(-0.45f, 0.82f, 0.35f));
         const glm::vec3 viewLightDirection =
             glm::normalize(glm::mat3(View) * sunDirection);
+        const glm::vec3 cameraPosition = glm::vec3(glm::inverse(View)[3]);
 
         skybox.draw(skyboxProgram, View, Projection);
 
@@ -359,14 +377,18 @@ int main()
         glUniform1f(terrainMaximumHeightLoc, TERRAIN_MAX_HEIGHT);
         glUniform3fv(terrainLightDirectionLoc, 1,
                  glm::value_ptr(viewLightDirection));
+        applyFogParameters(terrainProgram, fog);
         terrain.draw();
 
         glm::mat4 MVP = Projection * View;
 
-        vegetation.draw(vegetationProgram, MVP, sunDirection);
+        vegetation.draw(vegetationProgram, MVP, sunDirection, fog,
+                        cameraPosition);
 
         if (panoramicView) {
             glUseProgram(trailProgram);
+            applyFogParameters(trailProgram, fog);
+            applyFogCameraPosition(trailProgram, cameraPosition);
             glUniformMatrix4fv(mvpLoc, 1, GL_FALSE, glm::value_ptr(MVP));
             glUniform3f(colorLoc, 0.25f, 0.95f, 0.35f); 
             glUniform1f(sizeLoc, 1.0f);
@@ -375,7 +397,7 @@ int main()
             glDrawArrays(GL_LINE_STRIP, 0, static_cast<GLsizei>(curvePoints.size()));
             glBindVertexArray(0);
         } else {
-            drawTrailRibbon(MVP,glm::vec3(glm::inverse(View)[3]));
+            drawTrailRibbon(MVP, cameraPosition, fog);
         }
 
         if (!panoramicView) {
