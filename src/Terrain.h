@@ -31,6 +31,7 @@ public:
     void release();
     void draw() const;
     float getHeight(float x, float z) const;
+    float getSlope(float x, float z) const;
 
     unsigned int getWidth() const;
     unsigned int getDepth() const;

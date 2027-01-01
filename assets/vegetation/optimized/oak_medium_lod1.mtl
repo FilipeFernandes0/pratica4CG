@@ -1,0 +1,10 @@
+newmtl material_1
+Kd 1 1 1
+map_Kd oak_bark_baseColor.png
+d 1.0
+
+newmtl material_2
+Kd 1 1 1
+map_Kd oak_cluster_baseColor.png
+d 1.0
+

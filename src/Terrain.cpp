@@ -246,6 +246,16 @@ float Terrain::getHeight(float x, float z) const {
            (1.0f - fractionZ) * (bottomLeft - bottomRight);
 }
 
+float Terrain::getSlope(float x, float z) const {
+    const float sample = 0.12f;
+    const float dx = (getHeight(x + sample, z) - getHeight(x - sample, z)) /
+                     (2.0f * sample);
+    const float dz = (getHeight(x, z + sample) - getHeight(x, z - sample)) /
+                     (2.0f * sample);
+    return std::sqrt(dx * dx + dz * dz) /
+           std::sqrt(1.0f + dx * dx + dz * dz);
+}
+
 unsigned int Terrain::getWidth() const {
     return width;
 }

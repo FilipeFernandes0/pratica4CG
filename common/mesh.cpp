@@ -46,6 +46,8 @@ void Mesh::Draw(GLuint shaderID)
 {
     GLuint objectColorLoc = glGetUniformLocation(shaderID, "objectColor");
     glUniform3f(objectColorLoc, meshColor.x, meshColor.y, meshColor.z);
+    glUniform1i(glGetUniformLocation(shaderID, "uUseDiffuseTexture"),
+                textures.empty() ? 0 : 1);
 
     unsigned int diffuseNr = 1;
     unsigned int specularNr = 1;
