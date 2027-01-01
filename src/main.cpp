@@ -26,6 +26,7 @@ GLuint programID;
 #include "Knots.hpp"
 #include "Input.hpp"
 #include "TrailRibbon.hpp"
+#include "Vegetation.hpp"
 #include <common/model.hpp>
 
 
@@ -248,6 +249,12 @@ int main()
     NaturalCubicSpline3D terrainSpline;
     terrainSpline.BuildSpline(curvePoints);
     initTrailRibbon(terrainSpline, terrain);
+    Vegetation vegetation;
+    if (!vegetation.load(terrain, terrainSpline)) {
+        fprintf(stderr, "Falha ao criar a vegetacao do terreno\n");
+    }
+    GLuint vegetationProgram = LoadShaders("shaders/vegetation.vert",
+                                           "shaders/vegetation.frag");
     // 6. Enviar os pontos para a GPU (VAO + VBO)
     GLuint trailVAO, trailVBO;
     glGenVertexArrays(1, &trailVAO);
@@ -333,6 +340,8 @@ int main()
 
         glm::mat4 MVP = Projection * View;
 
+        vegetation.draw(vegetationProgram, MVP, sunDirection);
+
         if (panoramicView) {
             glUseProgram(trailProgram);
             glUniformMatrix4fv(mvpLoc, 1, GL_FALSE, glm::value_ptr(MVP));
@@ -364,6 +373,7 @@ int main()
     glDeleteProgram(trailProgram);
     terrain.release();
     glDeleteProgram(terrainProgram);
+    glDeleteProgram(vegetationProgram);
     cleanupTrailRibbon();
     delete bikeHandsModel;
     glfwTerminate();
