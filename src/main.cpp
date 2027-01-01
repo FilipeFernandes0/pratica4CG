@@ -27,6 +27,7 @@ GLuint programID;
 #include "Input.hpp"
 #include "TrailRibbon.hpp"
 #include "Vegetation.hpp"
+#include "Skybox.hpp"
 #include <common/model.hpp>
 
 
@@ -147,6 +148,19 @@ int main()
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     transferDataToGPUMemory();
+
+    Skybox skybox;
+    GLuint skyboxProgram = LoadShaders("shaders/skybox.vert",
+                                       "shaders/skybox.frag");
+    if (skyboxProgram == 0 || !skybox.load("assets/skybox")) {
+        fprintf(stderr, "Falha ao carregar a skybox\n");
+        glDeleteProgram(skyboxProgram);
+        glDeleteProgram(programID);
+        glfwTerminate();
+        return -1;
+    }
+    glUseProgram(skyboxProgram);
+    glUniform1i(glGetUniformLocation(skyboxProgram, "uSkybox"), 0);
 
     // 3. Carregar shaders do terreno
     GLuint terrainProgram = LoadShaders("shaders/terrain.vert", "shaders/terrain.frag");
@@ -328,6 +342,8 @@ int main()
         const glm::vec3 viewLightDirection =
             glm::normalize(glm::mat3(View) * sunDirection);
 
+        skybox.draw(skyboxProgram, View, Projection);
+
         glUseProgram(terrainProgram);
         glUniformMatrix4fv(terrainModelLoc, 1, GL_FALSE, glm::value_ptr(Model));
         glUniformMatrix4fv(terrainViewLoc, 1, GL_FALSE, glm::value_ptr(View));
@@ -373,6 +389,7 @@ int main()
     glDeleteProgram(trailProgram);
     terrain.release();
     glDeleteProgram(terrainProgram);
+    glDeleteProgram(skyboxProgram);
     glDeleteProgram(vegetationProgram);
     cleanupTrailRibbon();
     delete bikeHandsModel;
