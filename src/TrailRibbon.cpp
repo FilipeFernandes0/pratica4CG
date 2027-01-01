@@ -157,8 +157,11 @@ void initTrailRibbon(const NaturalCubicSpline3D& spline, const Terrain& terrain)
     glUniform1i(glGetUniformLocation(ribbonProgram, "uTrail"), 0);
 }
 
-void drawTrailRibbon(const glm::mat4& viewProjection, const glm::vec3& cameraPosition) {
+void drawTrailRibbon(const glm::mat4& viewProjection,
+                     const glm::vec3& cameraPosition,
+                     const FogSettings& fog) {
     glUseProgram(ribbonProgram);
+    applyFogParameters(ribbonProgram, fog);
     glUniform3fv(glGetUniformLocation(ribbonProgram, "uCameraPosition"),
                  1, glm::value_ptr(cameraPosition));
     glUniformMatrix4fv(ribbonMvpLoc, 1, GL_FALSE, glm::value_ptr(viewProjection));

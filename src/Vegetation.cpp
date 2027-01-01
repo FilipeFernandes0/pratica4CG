@@ -106,8 +106,12 @@ bool Vegetation::load(const Terrain& terrain,
 }
 
 void Vegetation::draw(GLuint shaderProgram, const glm::mat4& viewProjection,
-                      const glm::vec3& lightDirection) const {
+                      const glm::vec3& lightDirection,
+                      const FogSettings& fog,
+                      const glm::vec3& cameraPosition) const {
     glUseProgram(shaderProgram);
+    applyFogParameters(shaderProgram, fog);
+    applyFogCameraPosition(shaderProgram, cameraPosition);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     const GLint mvpLocation = glGetUniformLocation(shaderProgram, "uMVP");

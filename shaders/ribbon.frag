@@ -7,6 +7,10 @@ uniform vec3 uCameraPosition;
 out vec4 FragColor;
 
 uniform sampler2D uTrail;
+uniform vec3 uFogColor;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform bool uFogEnabled;
 
 void main() {
     // Terra escura, com dois sulcos onde passam as rodas
@@ -27,6 +31,14 @@ void main() {
     }
 
     float alpha = smoothstep(0.0, 0.10, TexCoord.x) * smoothstep(1.0, 0.90, TexCoord.x);
-    FragColor = vec4(ground * (0.30 + 0.80 * diffuse) + 0.08 * specular * vec3(1.0), alpha);
+    vec3 litColor = ground * (0.30 + 0.80 * diffuse) +
+                    0.08 * specular * vec3(1.0);
+    float fogFactor = 1.0;
+    if (uFogEnabled) {
+        float distanceToCamera = length(uCameraPosition - Position);
+        fogFactor = clamp((uFogEnd - distanceToCamera) /
+                          (uFogEnd - uFogStart), 0.0, 1.0);
+    }
+    FragColor = vec4(mix(uFogColor, litColor, fogFactor), alpha);
     
 }
