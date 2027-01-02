@@ -19,11 +19,15 @@ public:
     Model(const std::string& path);
     
     void Draw(GLuint shaderID);
+    glm::vec3 getBoundsMinimum() const;
+    glm::vec3 getBoundsMaximum() const;
 
 private:
     std::vector<Mesh> meshes;
     std::string directory;
     std::vector<Texture> textures_loaded;
+    glm::vec3 boundsMinimum;
+    glm::vec3 boundsMaximum;
 
     void loadModel(const std::string& path);
     void processNode(aiNode *node, const aiScene *scene);
