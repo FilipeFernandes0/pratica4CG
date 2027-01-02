@@ -27,6 +27,7 @@ GLuint programID;
 #include "Input.hpp"
 #include "TrailRibbon.hpp"
 #include "Vegetation.hpp"
+#include "GroundCover.hpp"
 #include "Skybox.hpp"
 #include "Fog.hpp"
 #include <common/model.hpp>
@@ -283,6 +284,14 @@ int main()
     }
     GLuint vegetationProgram = LoadShaders("shaders/vegetation.vert",
                                            "shaders/vegetation.frag");
+    GLuint groundCoverProgram = LoadShaders("shaders/groundcover.vert",
+                                            "shaders/groundcover.frag");
+    GroundCover groundCover;
+    const bool groundCoverLoaded =
+        groundCoverProgram != 0 && groundCover.load(terrain, terrainSpline);
+    if (!groundCoverLoaded) {
+        fprintf(stderr, "Falha ao carregar a vegetacao rasteira\n");
+    }
     // 6. Enviar os pontos para a GPU (VAO + VBO)
     GLuint trailVAO, trailVBO;
     glGenVertexArrays(1, &trailVAO);
@@ -382,6 +391,10 @@ int main()
 
         glm::mat4 MVP = Projection * View;
 
+        if (groundCoverLoaded) {
+            groundCover.draw(groundCoverProgram, vegetationProgram, MVP,
+                             sunDirection, fog, cameraPosition);
+        }
         vegetation.draw(vegetationProgram, MVP, sunDirection, fog,
                         cameraPosition);
 
@@ -419,6 +432,8 @@ int main()
     terrain.release();
     glDeleteProgram(terrainProgram);
     glDeleteProgram(skyboxProgram);
+    groundCover.release();
+    glDeleteProgram(groundCoverProgram);
     glDeleteProgram(vegetationProgram);
     cleanupTrailRibbon();
     delete bikeHandsModel;

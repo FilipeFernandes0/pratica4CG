@@ -1,0 +1,5 @@
+newmtl vegetation
+Kd 1.0 1.0 1.0
+Ka 0.0 0.0 0.0
+d 1.0
+map_Kd hosta1_baseColor.png
