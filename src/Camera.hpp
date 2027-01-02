@@ -19,6 +19,8 @@ private:
     float previousGrade = 0.0f;
     float bobPhase = 0.0f;
     float bobAmount = 0.0f;
+    float currentSlope = 0.0f;
+
 
 
     glm::vec3 camPosition = glm::vec3(0.0f, 0.0f, 0.0f);
@@ -38,6 +40,10 @@ public:
     float getSteerAngle() const { return steerAngle; }
     float getLeanAngle() const { return leanAngle; }
     float getBounce() const { return bounce; }
+    float getT() const { return t; }
+    float getSpeed() const { return speed; }
+    bool isBraking() const { return brake; }
+    float getSlope() const { return currentSlope; }
 
 
 };

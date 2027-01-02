@@ -16,11 +16,11 @@ OBJ := $(patsubst %.cpp,$(OBJ_DIR)/%.o,$(notdir $(SRC)))
 vpath %.cpp $(SRC_DIR) $(COMMON_DIR)
 
 # Flags para gerar ficheiros .d automaticamente (-MMD -MP) e incluir headers
-CXXFLAGS += -Wall -I$(INC_DIR) -I$(SRC_DIR) -I$(COMMON_DIR) -MMD -MP
+CXXFLAGS += -Wall -I$(INC_DIR) -I$(SRC_DIR) -I$(COMMON_DIR) -I/usr/include/imgui -I/usr/include/imgui/backends -MMD -MP
 
 SYSTEM_UNAME := $(shell uname -s)
 ifeq ($(SYSTEM_UNAME),Linux)
-	LDLIBS := -lm -lGLU -lGL -lGLEW -lglfw -lassimp
+	LDLIBS := -limgui -lstb -lm -lGLU -lGL -lGLEW -lglfw -lassimp
 endif
 ifeq ($(SYSTEM_UNAME),Darwin)
 	LDLIBS := -lm -framework OpenGL -L/opt/local/lib/ -lglm -lGLEW -lglfw -lassimp

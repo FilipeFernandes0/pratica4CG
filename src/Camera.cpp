@@ -17,6 +17,7 @@ void Camera::update(const NaturalCubicSpline3D& trail, float deltaTime){
         slope = (ahead.y - here.y)/horizontal/verticalExaggeration;
     }
 
+    currentSlope = slope;
     slope = glm::clamp(slope,-0.10f, 0.10f);
 
 
