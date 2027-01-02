@@ -6,5 +6,6 @@
 #include "Camera.hpp"
 
 void processInput(GLFWwindow* window, Camera& camera);
+int selectTrail(GLFWwindow* window, int currentTrail);
 
 #endif

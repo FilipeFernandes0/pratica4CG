@@ -4,6 +4,6 @@
 #include <vector>
 #include "Trail.hpp"
 
-std::vector<Point3D> GetKnots();
+std::vector<Point3D> GetKnots(int trail);
 
 #endif

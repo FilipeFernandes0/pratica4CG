@@ -30,8 +30,11 @@ GLuint programID;
 #include "GroundCover.hpp"
 #include "Skybox.hpp"
 #include "Fog.hpp"
+#include "DustParticles.hpp"
 #include <common/model.hpp>
-
+#include "Hud.hpp"
+#include "BikeModel.hpp"
+#include "TrailLoader.hpp"
 
 const unsigned int SCR_WIDTH = 1280;
 const unsigned int SCR_HEIGHT = 720;
@@ -42,7 +45,6 @@ int alturaJanela = SCR_HEIGHT;
 float deltaTime = 0.0f;
 float lastFrame = 0.0f;
 Camera camera;
-Model* bikeHandsModel;
 
 // Parâmetros do terreno e da adaptação da pista.
 const float TERRAIN_MIN_ALTITUDE = 375.0f;
@@ -76,46 +78,12 @@ void transferDataToGPUMemory(void)
         "shaders/handlebar.frag" 
     );
 
-    bikeHandsModel = new Model("assets/model/model.obj");
-   
+    loadBikeModel();
 
 
 }
 
-void drawBikeHands(const glm::vec3& lightDirection){
-     GLuint MatrixID = glGetUniformLocation(programID, "uMVP");
 
-    glClear(GL_DEPTH_BUFFER_BIT);
-
-    glm::mat4 handlebarProjection = glm::perspective(
-        glm::radians(65.0f),
-        static_cast<float>(larguraJanela) / static_cast<float>(alturaJanela),
-        0.01f, 10.0f);
-        // Centro da direcao, em torno do qual o guiador roda
-    const glm::vec3 steerPivot(0.0f, 0.0f, -0.45f);
-
-    // Le-se de baixo para cima: virar, colocar a frente da camara, inclinar
-    glm::mat4 handlebarModel = glm::mat4(1.0f);
-
-    handlebarModel = glm::rotate(handlebarModel, camera.getLeanAngle(), glm::vec3(0.0f, 0.0f, 1.0f));
-    handlebarModel = glm::translate(handlebarModel, steerPivot);
-    handlebarModel = glm::rotate(handlebarModel, camera.getSteerAngle(), glm::vec3(0.0f, 1.0f, 0.0f));
-    handlebarModel = glm::translate(handlebarModel, -steerPivot);
-    handlebarModel = glm::translate(handlebarModel, glm::vec3(0.0f, -0.70f + camera.getBounce(), -1.30f));
-    glm::mat4 handlebarMVP = handlebarProjection * handlebarModel;
-
-    glUseProgram(programID);
-    glUniformMatrix4fv(MatrixID, 1, GL_FALSE, glm::value_ptr(handlebarMVP));
-    const glm::mat3 normalMatrix =
-        glm::transpose(glm::inverse(glm::mat3(handlebarModel)));
-    glUniformMatrix4fv(glGetUniformLocation(programID, "uModelView"),
-                       1, GL_FALSE, glm::value_ptr(handlebarModel));
-    glUniformMatrix3fv(glGetUniformLocation(programID, "uNormalMatrix"),
-                       1, GL_FALSE, glm::value_ptr(normalMatrix));
-    glUniform3fv(glGetUniformLocation(programID, "uLightDirection"),
-                 1, glm::value_ptr(lightDirection));
-    bikeHandsModel->Draw(programID);
-}
 
 //--------------------------------------------------------------------------------
 int main()
@@ -202,7 +170,6 @@ int main()
         glfwTerminate();
         return -1;
     }
-    flattenTerrainUnderTrail(GetKnots(), terrain);
     if (!terrain.calculateNormals(terrainComputeProgram)) {
         fprintf(stderr, "Falha ao calcular as normais do terreno na GPU\n");
         glDeleteProgram(terrainComputeProgram);
@@ -218,7 +185,6 @@ int main()
         glfwTerminate();
         return -1;
     }
-    glDeleteProgram(terrainComputeProgram);
     if (!terrain.loadTextures("assets/textures/grass.jpg",
                               "assets/textures/dirt.jpg",
                               "assets/textures/rock.jpg")) {
@@ -239,59 +205,15 @@ int main()
     GLint colorLoc = glGetUniformLocation(trailProgram, "uColor");
     GLint sizeLoc = glGetUniformLocation(trailProgram, "pointSize");
 
-        // GR33 Grande Rota do Zezere: Penhas da Saude ate ao limite sul do mapa.
-        std::vector<Point3D> knots = GetKnots();
-
-    NaturalCubicSpline3D originalSpline;
-    originalSpline.BuildSpline(knots);
-
-    // A trajectória horizontal da spline original é amostrada densamente.
-    // Apenas a coordenada Y é substituída pela altura do terreno.
-    std::vector<Point3D> curvePoints;
-    const float originalMaxT = originalSpline.GetMaxT();
-    const int samples = 2000;
-    for (int i = 0; i <= samples; ++i) {
-        const float t = (static_cast<float>(i) / samples) * originalMaxT;
-        Point3D point = originalSpline.Evaluate(t);
-        point.y = terrain.getHeight(point.x, point.z) + TRAIL_TERRAIN_MARGIN;
-        curvePoints.push_back(point);
-    }
-
-     const int smoothRadius = 20;
-    std::vector<Point3D> original = curvePoints;
-    const int count = static_cast<int>(curvePoints.size());
-
-    for (int i = 0; i < count; ++i) {
-        float sum = 0.0f;
-        int used = 0;
-        for (int j = i - smoothRadius; j <= i + smoothRadius; ++j) {
-            if (j >= 0 && j < count) {
-                sum += original[j].y;
-                ++used;
-            }
-        }
-        curvePoints[i].y = sum / used;
-    }
-
-    // Esta spline serve para a navegação e para a câmara, mantendo os
-    // pontos horizontais da trajectória original e as novas altitudes.
+        
     NaturalCubicSpline3D terrainSpline;
-    terrainSpline.BuildSpline(curvePoints);
-    initTrailRibbon(terrainSpline, terrain);
     Vegetation vegetation;
-    if (!vegetation.load(terrain, terrainSpline)) {
-        fprintf(stderr, "Falha ao criar a vegetacao do terreno\n");
-    }
     GLuint vegetationProgram = LoadShaders("shaders/vegetation.vert",
                                            "shaders/vegetation.frag");
     GLuint groundCoverProgram = LoadShaders("shaders/groundcover.vert",
                                             "shaders/groundcover.frag");
     GroundCover groundCover;
-    const bool groundCoverLoaded =
-        groundCoverProgram != 0 && groundCover.load(terrain, terrainSpline);
-    if (!groundCoverLoaded) {
-        fprintf(stderr, "Falha ao carregar a vegetacao rasteira\n");
-    }
+    bool groundCoverLoaded = false;
     // 6. Enviar os pontos para a GPU (VAO + VBO)
     GLuint trailVAO, trailVBO;
     glGenVertexArrays(1, &trailVAO);
@@ -299,14 +221,16 @@ int main()
 
     glBindVertexArray(trailVAO);
     glBindBuffer(GL_ARRAY_BUFFER, trailVBO);
-    glBufferData(GL_ARRAY_BUFFER,
-                 curvePoints.size() * sizeof(Point3D),
-                 curvePoints.data(),
-                 GL_STATIC_DRAW);
 
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Point3D), (void*)0);
     glEnableVertexAttribArray(0);
     glBindVertexArray(0);
+
+    int currentTrail = 1;
+    int linePoints = 0;
+    loadTrail(currentTrail, terrain, terrainComputeProgram, terrainSpline,
+              vegetation, groundCover, groundCoverProgram, groundCoverLoaded,
+              trailVBO, linePoints);
 
     // Controlos temporários de validação visual.
     bool panoramicView = false;
@@ -318,6 +242,12 @@ int main()
 
     // Azul-claro para distinguir o terreno do fundo.
     glClearColor(0.35f, 0.65f, 0.90f, 1.0f);
+
+    if (!initDust()) {
+        fprintf(stderr, "Falha ao carregar a poeira\n");
+    }
+    
+    initHud(window);
 
     // 7. Render loop
     do {
@@ -343,6 +273,18 @@ int main()
         f1WasPressed = f1Pressed;
         f2WasPressed = f2Pressed;
         f3WasPressed = f3Pressed;
+
+        // Teclas 1 e 2: trocar de pista
+        const int wantedTrail = selectTrail(window, currentTrail);
+        if (wantedTrail != currentTrail) {
+            currentTrail = wantedTrail;
+            loadTrail(currentTrail, terrain, terrainComputeProgram,
+                      terrainSpline, vegetation, groundCover,
+                      groundCoverProgram, groundCoverLoaded,
+                      trailVBO, linePoints);
+            camera = Camera();   // volta ao inicio da pista nova
+            lastFrame = static_cast<float>(glfwGetTime());
+        }
 
         glPolygonMode(GL_FRONT_AND_BACK,
                       wireframeView ? GL_LINE : GL_FILL);
@@ -407,14 +349,45 @@ int main()
             glUniform1f(sizeLoc, 1.0f);
 
             glBindVertexArray(trailVAO);
-            glDrawArrays(GL_LINE_STRIP, 0, static_cast<GLsizei>(curvePoints.size()));
+            glDrawArrays(GL_LINE_STRIP, 0, linePoints);
             glBindVertexArray(0);
         } else {
             drawTrailRibbon(MVP, cameraPosition, fog);
         }
 
         if (!panoramicView) {
-            drawBikeHands(viewLightDirection);
+            const float wheelT = camera.getT() + 0.11f;
+            const Point3D wheel = terrainSpline.Evaluate(wheelT);
+            const Point3D next = terrainSpline.Evaluate(wheelT + 0.05f);
+            const glm::vec3 emitter(wheel.x, wheel.y - 0.008f, wheel.z);
+            const glm::vec3 forward = glm::normalize(
+                glm::vec3(next.x - wheel.x, 0.0f, next.z - wheel.z));
+
+            float intensity = camera.getSpeed() / 0.45f;
+            if (camera.isBraking()) {
+                intensity *= 2.5f;
+            }
+            const glm::vec3 fork = bikeWheelPosition(
+            camera.getLeanAngle(), camera.getSteerAngle(), camera.getBounce());
+
+            glm::vec3 inView = glm::vec3(View * glm::vec4(emitter, 1.0f));
+            inView.x = fork.x / -fork.z * -inView.z;
+            const glm::vec3 wheelPoint =
+                glm::vec3(glm::inverse(View) * glm::vec4(inView, 1.0f));
+
+            updateDust(wheelPoint, forward, intensity, deltaTime);
+            const float pointScale =
+                alturaJanela / (2.0f * std::tan(glm::radians(65.0f) / 2.0f));
+            drawDust(MVP, pointScale);
+            const glm::mat4 bikeProjection = glm::perspective(
+                glm::radians(65.0f),
+                static_cast<float>(larguraJanela) / static_cast<float>(alturaJanela),
+                0.01f, 10.0f);
+            drawBikeModel(programID, bikeProjection, viewLightDirection,
+                          camera.getLeanAngle(), camera.getSteerAngle(),
+                          camera.getBounce());
+            drawHud(camera.getSpeed() * 100.0f, camera.getSpeed() / 0.45f,
+                    camera.getSlope() * 100.0f);
         }
 
         glfwSwapBuffers(window);
@@ -430,13 +403,16 @@ int main()
     glDeleteVertexArrays(1, &trailVAO);
     glDeleteProgram(trailProgram);
     terrain.release();
+    glDeleteProgram(terrainComputeProgram);
     glDeleteProgram(terrainProgram);
     glDeleteProgram(skyboxProgram);
     groundCover.release();
     glDeleteProgram(groundCoverProgram);
     glDeleteProgram(vegetationProgram);
     cleanupTrailRibbon();
-    delete bikeHandsModel;
+    cleanupDust();
+    cleanupHud();
+    releaseBikeModel();
     glfwTerminate();
     return 0;
 }
