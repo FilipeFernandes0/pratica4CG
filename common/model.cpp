@@ -2,7 +2,8 @@
 #include <iostream>
 #include <common/stb_image.h>
 
-Model::Model(const std::string& path) {
+Model::Model(const std::string& path)
+    : boundsMinimum(0.0f), boundsMaximum(0.0f) {
     loadModel(path);
 }
 
@@ -16,7 +17,9 @@ void Model::loadModel(const std::string& path) {
     std::cout << "[LOG 1] A iniciar Assimp para abrir o ficheiro: " << path << std::endl;
     Assimp::Importer importer;
     
-    const aiScene* scene = importer.ReadFile(path.c_str( ), aiProcess_Triangulate | aiProcess_FlipUVs | aiProcess_GenNormals);
+    const aiScene* scene = importer.ReadFile(
+        path.c_str(), aiProcess_Triangulate | aiProcess_FlipUVs |
+        aiProcess_GenNormals);
 
     if(!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode) {
         std::cout << "[ERRO] Falha no Assimp: " << importer.GetErrorString() << std::endl;
@@ -63,6 +66,22 @@ Mesh Model::processMesh(aiMesh *mesh, const aiScene *scene) {
         vertices.push_back(vertex);
     }
 
+    if (!vertices.empty()) {
+        glm::vec3 minimum = vertices[0].Position;
+        glm::vec3 maximum = vertices[0].Position;
+        for (const Vertex& vertex : vertices) {
+            minimum = glm::min(minimum, vertex.Position);
+            maximum = glm::max(maximum, vertex.Position);
+        }
+        if (meshes.empty()) {
+            boundsMinimum = minimum;
+            boundsMaximum = maximum;
+        } else {
+            boundsMinimum = glm::min(boundsMinimum, minimum);
+            boundsMaximum = glm::max(boundsMaximum, maximum);
+        }
+    }
+
     // Índices
     for(unsigned int i = 0; i < mesh->mNumFaces; i++) {
         aiFace face = mesh->mFaces[i];
@@ -88,6 +107,14 @@ Mesh Model::processMesh(aiMesh *mesh, const aiScene *scene) {
     }
 
     return Mesh(vertices, indices, textures,colorToSave);
+}
+
+glm::vec3 Model::getBoundsMinimum() const {
+    return boundsMinimum;
+}
+
+glm::vec3 Model::getBoundsMaximum() const {
+    return boundsMaximum;
 }
 
 std::vector<Texture> Model::loadMaterialTextures(aiMaterial *mat, aiTextureType type, std::string typeName) {

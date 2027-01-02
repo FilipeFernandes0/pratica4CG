@@ -51,3 +51,62 @@ Foi tentado obter os GLB CC0 de baixa complexidade da biblioteca Codels
 (Oak Tree, cerca de 1K triângulos, e Pine Tree), mas os endpoints de download
 devolveram erro HTTP 502 no ambiente de desenvolvimento. Não foram guardados
 ficheiros incompletos no repositório.
+
+## Vegetação rasteira
+
+Os quatro recursos finais são modelos OBJ independentes, carregados diretamente
+pela aplicação através de Assimp:
+
+- `grass_medium_1.obj` — 8 triângulos;
+- `grass_medium_2.obj` — 10 triângulos;
+- `grass_small_2.obj` — 6 triângulos;
+- `hosta.obj` — 12 triângulos.
+
+Todos têm normais e UVs. As bounding boxes foram recentradas horizontalmente e
+a base foi alinhada com Y=0. As três variantes de erva reutilizam
+`GrassAtlas_baseColor.png` (1024×1024, RGBA); o arbusto usa
+`hosta1_baseColor.png` (512×512, RGBA). Os mapas normal e metallic/roughness
+não são carregados, porque a aplicação usa iluminação Phong simples e não
+possui um pipeline PBR.
+
+O módulo `GroundCover` distribui as plantas com `Terrain::getHeight()` e
+`Terrain::getSlope()`, mantém uma margem de exclusão de 0,66 unidades em torno
+da pista para a erva e
+usa agrupamentos pseudo-aleatórios. A erva é desenhada com
+`glDrawElementsInstanced`; o arbusto usa a classe `Model` sobre o seu OBJ
+independente. O nevoeiro existente é aplicado através dos mesmos
+uniforms da vegetação arbórea.
+
+### Créditos
+
+- [Grass pack of 9 variants](https://sketchfab.com/3d-models/grass-pack-of-9-vars-lowpoly-game-ready-0561204a1fa14c17939300ee1108948b),
+  de **LOLIPOP**, CC BY 4.0.
+- [Bush + Ivy Pack LOWPOLY](https://sketchfab.com/3d-models/bush-ivy-pack-lowpoly-8013c47de07d4f96aa5d8b37f05eb4f6),
+  de **EFX / sixonetwo**, CC BY 4.0.
+
+Os ficheiros `license.txt` dos dois packs acompanham os recursos importados em
+`imported/`. Os créditos e as licenças são preservados nesta documentação; os
+packs originais permanecem ignorados pelo Git e não são necessários para
+executar a aplicação.
+
+### Exportação e validação
+
+O carregamento final usa diretamente os quatro OBJ através de Assimp. A erva
+mantém três VAOs e `glDrawElementsInstanced`; o arbusto usa `Model` sobre
+`hosta.obj`. Assim, não há procura por nomes de malhas, transformações
+selecionadas ou dependência da hierarquia dos glTF durante a execução.
+
+Um teste temporário sem OpenGL confirmou individualmente a abertura dos quatro
+OBJ, as normais, UVs, bounding boxes e a existência das texturas referenciadas
+pelos MTL. Os recursos finais são autossuficientes em `groundcover/`.
+
+Os recursos finais usados pela aplicação estão organizados em `groundcover/`:
+quatro pares OBJ/MTL e as duas texturas referenciadas pelos MTL. A pasta ocupa
+1.190.631 bytes (aproximadamente 1,14 MiB ou 1,19 MB em unidades decimais). Não contém
+buffer glTF, glTF nem ficheiros de licença: os packs completos e as respetivas
+licenças de origem continuam em `imported/`, ignorado pelo Git, e servem apenas
+como arquivo de créditos/licenças.
+
+Todos os recursos necessários à execução — os quatro OBJ, os quatro MTL e as
+duas texturas — estão presentes e rastreados pelo Git. Os ficheiros importados
+não são necessários para a execução.
